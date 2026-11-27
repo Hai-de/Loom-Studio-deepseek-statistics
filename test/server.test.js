@@ -19,7 +19,7 @@ function createHarness({ grantUsage = true } = {}) {
     logger: { warn() {} },
     ai: {
       listProviderProfiles: async () => [profile],
-      requestProviderJson: async () => ({
+      getProviderJson: async () => ({
         providerProfileId: profile.id,
         status: 200,
         ok: true,

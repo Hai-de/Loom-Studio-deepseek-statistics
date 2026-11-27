@@ -18,7 +18,7 @@
           "usage"
         ],
         "ai.profiles.read": true,
-        "ai.provider.request": true
+        "ai.provider.read": true
       },
       "contributes": {
         "rpc": [

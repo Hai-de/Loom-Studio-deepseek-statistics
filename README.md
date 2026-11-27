@@ -16,7 +16,7 @@ Server Module 需要：
 
 - `events.subscribe: usage`：接收宿主发出的 `ai.usage.recorded` 脱敏用量事件。
 - `ai.profiles.read`：识别官方 DeepSeek Provider Profile。
-- `ai.provider.request`：由宿主使用既有 Provider Profile 凭据，向同一 Provider Origin 发起只读 JSON 请求；本扩展用它查询 DeepSeek 余额。
+- `ai.provider.read`：由宿主使用既有 Provider Profile 凭据，向同一 Provider Origin 发起只读 JSON 请求；本扩展用它查询 DeepSeek 余额。
 
 如果未授予 `events.subscribe: usage`，页面仍可打开和查询余额，但不会记录新的缓存统计。
 

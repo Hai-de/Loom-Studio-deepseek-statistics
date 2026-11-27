@@ -223,7 +223,7 @@ export function activate(ctx) {
     if (!params || typeof params.providerProfileId !== 'string') throw new Error('请选择 DeepSeek Provider Profile。')
     const profile = (await profiles()).find(item => item.id === params.providerProfileId)
     if (!profile) throw new Error('该 Provider Profile 不是官方 api.deepseek.com 账户。')
-    const response = await ctx.ai.requestProviderJson({
+    const response = await ctx.ai.getProviderJson({
       providerProfileId: profile.id,
       path: '/user/balance',
       auth: { kind: 'bearer', credentialField: 'apiKey' },
