@@ -87,8 +87,11 @@ function friendlyError(reason: unknown, scope: 'snapshot' | 'balance'): string {
   if (/request failed/i.test(message)) {
     return 'DeepSeek 余额查询失败，请检查网络、代理和账户状态。'
   }
-  if (/invalid response|invalid shape|missing required fields|余额数据/i.test(message)) {
+  if (/Provider response exceeds the size limit|Provider response could not be read|invalid response|invalid shape|missing required fields|余额数据/i.test(message)) {
     return 'DeepSeek 返回了无法识别的余额数据，请稍后重试。'
+  }
+  if (/Provider request requires a Profile ID and path|Provider endpoint request requires/i.test(message)) {
+    return '余额查询请求参数不完整，请重新选择 DeepSeek Provider Profile。'
   }
   return message || '发生未知错误，请稍后重试。'
 }
