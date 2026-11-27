@@ -1,0 +1,24 @@
+name: Release DeepSeek Statistics
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare extension archive
+        run: |
+          mkdir -p artifact/official.deepseek-statistics
+          cp manifest.json package.json client.js server.js README.md artifact/official.deepseek-statistics/
+          cd artifact
+          zip -r "official.deepseek-statistics-${GITHUB_REF_NAME}.zip" official.deepseek-statistics
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifact/official.deepseek-statistics-${GITHUB_REF_NAME}.zip

@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "noEmit": true,
+    "types": [
+      "vite/client",
+      "node"
+    ],
+    "jsx": "react-jsx",
+    "paths": {
+      "@loom-studio/extension-sdk": [
+        "../../packages/extension-sdk/src/index.ts"
+      ]
+    }
+  },
+  "include": [
+    "ui/**/*.tsx"
+  ]
+}

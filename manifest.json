@@ -1,0 +1,43 @@
+{
+  "manifestVersion": 2,
+  "id": "official.deepseek-statistics",
+  "version": "0.1.0",
+  "displayName": "DeepSeek 统计",
+  "description": "统计官方 api.deepseek.com 的上下文缓存命中，并查看账户余额。",
+  "author": "Loom Studio",
+  "engines": { "studio": "^0.1.0" },
+  "modules": [
+    {
+      "id": "server",
+      "runtime": "server",
+      "entry": "./server.js",
+      "capabilities": {
+        "events.subscribe": ["usage"],
+        "ai.profiles.read": true,
+        "ai.balance.read": true
+      },
+      "contributes": {
+        "rpc": [
+          { "name": "official.deepseek-statistics.snapshot" },
+          { "name": "official.deepseek-statistics.balance" }
+        ]
+      }
+    },
+    {
+      "id": "client",
+      "runtime": "client",
+      "entry": "./client.js",
+      "contributes": {
+        "renderers": [
+          {
+            "id": "statistics",
+            "name": "DeepSeek 统计",
+            "surface": "statistics.page",
+            "instanceScope": "workspace",
+            "adapter": "shadow"
+          }
+        ]
+      }
+    }
+  ]
+}
