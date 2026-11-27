@@ -63,10 +63,13 @@ function friendlyError(reason: unknown, scope: 'snapshot' | 'balance'): string {
   if (/not allowed to read Provider Profiles|Provider Profile metadata is not available/i.test(message)) {
     return '扩展缺少读取 Provider Profile 的权限，请重新启用并确认模块权限。'
   }
-  if (/only supported for api\.deepseek\.com|unsupported_provider/i.test(message)) {
-    return '余额查询仅支持官方 api.deepseek.com 账户。'
+  if (/not allowed to request Provider endpoints|Provider endpoint requests are not available/i.test(message)) {
+    return '扩展缺少发起 Provider 账户查询的权限，请重新启用并确认模块权限。'
   }
-  if (/credential is not configured|does not contain an API key|credential_missing/i.test(message)) {
+  if (/unsupported_endpoint|Provider requests must stay on the configured HTTPS origin|Provider has no API base URL|request path or API base URL is invalid/i.test(message)) {
+    return '该 Provider Profile 的 API 地址不支持账户查询。'
+  }
+  if (/credential is not configured|credential field is missing|credential_missing/i.test(message)) {
     return '该 DeepSeek Provider Profile 尚未配置有效的 API Key。'
   }
   if (/timed out|timeout/i.test(message)) {

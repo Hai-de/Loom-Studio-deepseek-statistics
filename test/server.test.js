@@ -19,14 +19,14 @@ function createHarness({ grantUsage = true } = {}) {
     logger: { warn() {} },
     ai: {
       listProviderProfiles: async () => [profile],
-      getProviderBalance: async () => ({
+      requestProviderJson: async () => ({
         providerProfileId: profile.id,
-        providerExtensionId: profile.providerExtensionId,
-        displayName: profile.displayName,
-        baseUrl: 'https://api.deepseek.com',
-        checkedAt: '2026-11-28T00:00:00.000Z',
-        available: true,
-        balances: [{ currency: 'CNY', totalBalance: '10.00', grantedBalance: '0.00', toppedUpBalance: '10.00' }],
+        status: 200,
+        ok: true,
+        body: {
+          is_available: true,
+          balance_infos: [{ currency: 'CNY', total_balance: '10.00', granted_balance: '0.00', topped_up_balance: '10.00' }],
+        },
       }),
     },
     events: {
@@ -106,7 +106,9 @@ test('aggregates official DeepSeek usage into extension-owned daily records', as
     cacheMissTokens: 20,
     reasoningTokens: 0,
   })
-  await assert.doesNotReject(harness.balance({ providerProfileId: 'profile-1' }))
+  assert.deepEqual((await harness.balance({ providerProfileId: 'profile-1' })).balances, [
+    { currency: 'CNY', totalBalance: '10.00', grantedBalance: '0.00', toppedUpBalance: '10.00' },
+  ])
 })
 
 test('keeps RPCs available and reports the missing usage grant', async () => {

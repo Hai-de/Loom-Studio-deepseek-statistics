@@ -100,6 +100,33 @@ function aggregate(days) {
   return totals
 }
 
+function readBalanceAmount(value) {
+  if (typeof value === 'string' && value.trim()) return value
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  throw new Error('DeepSeek 返回了无法识别的余额数据。')
+}
+
+function parseDeepSeekBalance(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)
+    || typeof body.is_available !== 'boolean' || !Array.isArray(body.balance_infos)) {
+    throw new Error('DeepSeek 返回了无法识别的余额数据。')
+  }
+  return {
+    available: body.is_available,
+    balances: body.balance_infos.map(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item) || typeof item.currency !== 'string' || !item.currency) {
+        throw new Error('DeepSeek 返回了无法识别的余额数据。')
+      }
+      return {
+        currency: item.currency,
+        totalBalance: readBalanceAmount(item.total_balance),
+        grantedBalance: readBalanceAmount(item.granted_balance),
+        toppedUpBalance: readBalanceAmount(item.topped_up_balance),
+      }
+    }),
+  }
+}
+
 export function activate(ctx) {
   const daily = new Map()
   let loaded
@@ -196,7 +223,27 @@ export function activate(ctx) {
     if (!params || typeof params.providerProfileId !== 'string') throw new Error('请选择 DeepSeek Provider Profile。')
     const profile = (await profiles()).find(item => item.id === params.providerProfileId)
     if (!profile) throw new Error('该 Provider Profile 不是官方 api.deepseek.com 账户。')
-    return ctx.ai.getProviderBalance({ providerProfileId: profile.id })
+    const response = await ctx.ai.requestProviderJson({
+      providerProfileId: profile.id,
+      path: '/user/balance',
+      auth: { kind: 'bearer', credentialField: 'apiKey' },
+    })
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) throw new Error('DeepSeek 余额查询被拒绝：API Key 无效或没有查询权限。')
+      if (response.status === 404) throw new Error('当前 DeepSeek 账户地址不支持余额接口。')
+      if (response.status === 429) throw new Error('DeepSeek 余额查询过于频繁，请稍后再试。')
+      throw new Error(`DeepSeek 余额查询失败（HTTP ${response.status}）。`)
+    }
+    const balance = parseDeepSeekBalance(response.body)
+    return {
+      providerProfileId: profile.id,
+      providerExtensionId: profile.providerExtensionId,
+      displayName: profile.displayName,
+      baseUrl: profile.baseUrl,
+      checkedAt: new Date().toISOString(),
+      available: balance.available,
+      balances: balance.balances,
+    }
   })
 
   try {

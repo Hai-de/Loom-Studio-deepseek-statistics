@@ -16,7 +16,7 @@ Server Module 需要：
 
 - `events.subscribe: usage`：接收宿主发出的 `ai.usage.recorded` 脱敏用量事件。
 - `ai.profiles.read`：识别官方 DeepSeek Provider Profile。
-- `ai.balance.read`：由宿主代为查询 DeepSeek 余额。
+- `ai.provider.request`：由宿主使用既有 Provider Profile 凭据，向同一 Provider Origin 发起只读 JSON 请求；本扩展用它查询 DeepSeek 余额。
 
 如果未授予 `events.subscribe: usage`，页面仍可打开和查询余额，但不会记录新的缓存统计。
 
@@ -33,7 +33,7 @@ node extensions/deepseek-statistics/test/server.test.js
 然后在 Loom Studio 的扩展中心启用 Server / Client Module，并勾选：
 
 ```text
-允许读取模型调用用量（用于缓存统计，不包含 Prompt 和 API Key）
+允许读取模型调用用量（不包含 Prompt 和 API Key）
 ```
 
 统计页会出现在「统计」浮层的扩展 Tab 中。
