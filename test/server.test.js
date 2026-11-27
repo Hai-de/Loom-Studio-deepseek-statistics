@@ -71,7 +71,6 @@ function createHarness({ grantUsage = true } = {}) {
 
 const usageEvent = {
   providerProfileId: 'profile-1',
-  providerBaseUrl: 'https://api.deepseek.com',
   modelId: 'deepseek-chat',
   outcome: 'completed',
   usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120, cacheReadTokens: 80 },

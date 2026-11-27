@@ -152,7 +152,7 @@ export function activate(ctx) {
 
   async function storeUsage(event) {
     const profile = (await profiles()).find(item => item.id === event.providerProfileId)
-    if (!profile || !officialDeepSeekUrl(event.providerBaseUrl)) return
+    if (!profile) return
     const date = localDate(event.finishedAt)
     const key = JSON.stringify([date, profile.id, event.modelId])
     const current = daily.get(key)
