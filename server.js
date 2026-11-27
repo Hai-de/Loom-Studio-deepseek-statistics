@@ -226,7 +226,7 @@ export function activate(ctx) {
     const response = await ctx.ai.getProviderJson({
       providerProfileId: profile.id,
       path: '/user/balance',
-      auth: { kind: 'bearer', credentialField: 'apiKey' },
+      auth: { kind: 'bearer' },
     })
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) throw new Error('DeepSeek 余额查询被拒绝：API Key 无效或没有查询权限。')
