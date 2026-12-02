@@ -1,7 +1,30 @@
 const DAILY_RECORD = 'deepseek-usage-daily'
-const RECORD_VERSION = 1
+const RECORD_VERSION = 2
 const OFFICIAL_HOST = 'api.deepseek.com'
 const MAX_DAYS = 365
+const BEIJING_UTC_OFFSET_MS = 8 * 60 * 60 * 1000
+// DeepSeek 官方模型价格换算为“每种 Token 的纳元/纳美元”，避免金额浮点累计误差。
+// 来源：https://api-docs.deepseek.com/zh-cn/quick_start/pricing
+const FLASH_PRICING = {
+  peak: {
+    cny: { hit: 40, miss: 2_000, output: 8_000 },
+    usd: { hit: 6, miss: 300, output: 1_200 },
+  },
+  offPeak: {
+    cny: { hit: 20, miss: 1_000, output: 4_000 },
+    usd: { hit: 3, miss: 150, output: 600 },
+  },
+}
+const PRO_PRICING = {
+  peak: {
+    cny: { hit: 300, miss: 9_000, output: 27_000 },
+    usd: { hit: 44, miss: 1_320, output: 3_960 },
+  },
+  offPeak: {
+    cny: { hit: 150, miss: 4_500, output: 13_500 },
+    usd: { hit: 22, miss: 660, output: 1_980 },
+  },
+}
 const dateFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   year: 'numeric', month: '2-digit', day: '2-digit',
@@ -36,7 +59,29 @@ function emptyTotals() {
     usageReportedRequests: 0, cacheReportedRequests: 0, cacheHitRequests: 0,
     inputTokens: 0, outputTokens: 0, totalTokens: 0,
     cacheInputTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0, reasoningTokens: 0,
+    costReportedRequests: 0,
+    estimatedCostCnyNanos: 0, estimatedCostUsdNanos: 0,
   }
+}
+
+function modelPricing(modelId) {
+  if (typeof modelId !== 'string') return undefined
+  const key = modelId.trim().toLowerCase()
+  // deepseek-chat / deepseek-reasoner 曾是 deepseek-v4-flash 两种模式的别名。
+  if (key === 'deepseek-chat' || key === 'deepseek-reasoner'
+    || key.startsWith('deepseek-flash') || key.startsWith('deepseek-v4-flash')) return FLASH_PRICING
+  if (key.startsWith('deepseek-v4-pro')) return PRO_PRICING
+  return undefined
+}
+
+function isPeakUsageTime(value) {
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return false
+  const beijing = new Date(date.getTime() + BEIJING_UTC_OFFSET_MS)
+  const weekday = beijing.getUTCDay()
+  if (weekday === 0 || weekday === 6) return false
+  const hour = beijing.getUTCHours()
+  return (hour >= 9 && hour < 12) || (hour >= 14 && hour < 18)
 }
 
 function emptyDaily(date, profile, modelId) {
@@ -52,10 +97,11 @@ function emptyDaily(date, profile, modelId) {
   }
 }
 
-function addUsage(target, usage) {
+function addUsage(target, usage, modelId, finishedAt) {
   if (!usage || typeof usage !== 'object') return
   target.usageReportedRequests += 1
   const input = Number.isSafeInteger(usage.inputTokens) && usage.inputTokens >= 0 ? usage.inputTokens : undefined
+  const output = Number.isSafeInteger(usage.outputTokens) && usage.outputTokens >= 0 ? usage.outputTokens : undefined
   const cacheRead = Number.isSafeInteger(usage.cacheReadTokens) && usage.cacheReadTokens >= 0 ? usage.cacheReadTokens : undefined
   target.inputTokens += finiteCount(usage.inputTokens)
   target.outputTokens += finiteCount(usage.outputTokens)
@@ -68,6 +114,19 @@ function addUsage(target, usage) {
     target.cacheInputTokens += input
     target.cacheHitTokens += hit
     target.cacheMissTokens += Math.max(0, input - hit)
+  }
+  const pricing = modelPricing(modelId)
+  if (pricing && input !== undefined && output !== undefined) {
+    const hit = cacheRead === undefined ? 0 : Math.min(input, cacheRead)
+    const miss = Math.max(0, input - hit)
+    const rates = isPeakUsageTime(finishedAt) ? pricing.peak : pricing.offPeak
+    const cny = hit * rates.cny.hit + miss * rates.cny.miss + output * rates.cny.output
+    const usd = hit * rates.usd.hit + miss * rates.usd.miss + output * rates.usd.output
+    if (Number.isSafeInteger(cny) && Number.isSafeInteger(usd)) {
+      target.estimatedCostCnyNanos += cny
+      target.estimatedCostUsdNanos += usd
+      target.costReportedRequests += 1
+    }
   }
 }
 
@@ -89,6 +148,9 @@ function normalizeDaily(data) {
     cacheHitTokens: finiteCount(data.cacheHitTokens),
     cacheMissTokens: finiteCount(data.cacheMissTokens),
     reasoningTokens: finiteCount(data.reasoningTokens),
+    costReportedRequests: finiteCount(data.costReportedRequests),
+    estimatedCostCnyNanos: finiteCount(data.estimatedCostCnyNanos),
+    estimatedCostUsdNanos: finiteCount(data.estimatedCostUsdNanos),
   }
 }
 
@@ -163,7 +225,7 @@ export function activate(ctx) {
     data.providerName = profile.displayName
     data.providerBaseUrl = profile.baseUrl
     data.lastRecordedAt = event.finishedAt
-    addUsage(data, event.usage)
+    addUsage(data, event.usage, event.modelId, event.finishedAt)
     if (current) {
       const updated = await ctx.storage.records.update({
         recordId: current.record.id,
@@ -188,15 +250,16 @@ export function activate(ctx) {
     const availableProfiles = await profiles()
     const requestedProfileId = params && typeof params.providerProfileId === 'string' ? params.providerProfileId : undefined
     const profile = availableProfiles.find(item => item.id === requestedProfileId) ?? availableProfiles[0]
-    if (!profile) return { profiles: [], selectedProfileId: undefined, days: [], totals: emptyTotals(), usageSubscribed, today: localDate(new Date().toISOString()), generatedAt: new Date().toISOString() }
+    if (!profile) return { profiles: [], selectedProfileId: undefined, days: [], totals: emptyTotals(), projectTotals: emptyTotals(), usageSubscribed, today: localDate(new Date().toISOString()), generatedAt: new Date().toISOString() }
     const requestedDays = params && Number.isSafeInteger(params.days) ? Math.max(1, Math.min(MAX_DAYS, params.days)) : 30
     const cutoff = new Date()
     cutoff.setDate(cutoff.getDate() - (requestedDays - 1))
     const from = localDate(cutoff.toISOString())
-    const rows = [...daily.values()]
+    const allRows = [...daily.values()]
       .map(item => item.data)
-      .filter(item => item.providerProfileId === profile.id && item.date >= from)
+      .filter(item => item.providerProfileId === profile.id)
       .sort((left, right) => left.date.localeCompare(right.date) || left.modelId.localeCompare(right.modelId))
+    const rows = allRows.filter(item => item.date >= from)
     const byDate = new Map()
     for (const row of rows) {
       const existing = byDate.get(row.date)
@@ -213,6 +276,7 @@ export function activate(ctx) {
       selectedProfileId: profile.id,
       days,
       totals: aggregate(days),
+      projectTotals: aggregate(allRows),
       usageSubscribed,
       today: localDate(new Date().toISOString()),
       generatedAt: new Date().toISOString(),

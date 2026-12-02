@@ -16,14 +16,19 @@ type Totals = {
   cacheHitTokens: number
   cacheMissTokens: number
   reasoningTokens: number
+  costReportedRequests: number
+  estimatedCostCnyNanos: number
+  estimatedCostUsdNanos: number
 }
 type Daily = Totals & { date: string }
+type CostCurrency = 'CNY' | 'USD'
 type Profile = { id: string; displayName: string; baseUrl: string; enabledModelIds: string[] }
 type Snapshot = {
   profiles: Profile[]
   selectedProfileId?: string
   days: Daily[]
   totals: Totals
+  projectTotals?: Totals
   usageSubscribed: boolean
   today: string
   generatedAt: string
@@ -43,9 +48,24 @@ const EMPTY_TOTALS: Totals = {
   usageReportedRequests: 0, cacheReportedRequests: 0, cacheHitRequests: 0,
   inputTokens: 0, outputTokens: 0, totalTokens: 0,
   cacheInputTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0, reasoningTokens: 0,
+  costReportedRequests: 0, estimatedCostCnyNanos: 0, estimatedCostUsdNanos: 0,
 }
 
 const number = (value: number) => value.toLocaleString('zh-CN')
+const costCurrency = (balance?: Balance): CostCurrency => {
+  const currencies = balance?.balances.map(item => item.currency.toUpperCase()) ?? []
+  return currencies.includes('USD') && !currencies.includes('CNY') ? 'USD' : 'CNY'
+}
+const costNanos = (totals: Totals, currency: CostCurrency) => currency === 'USD' ? totals.estimatedCostUsdNanos : totals.estimatedCostCnyNanos
+const money = (nanos: number, currency: CostCurrency) => {
+  const amount = nanos / 1_000_000_000
+  return new Intl.NumberFormat('zh-CN', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: amount !== 0 && Math.abs(amount) < 0.01 ? 6 : 2,
+  }).format(amount)
+}
 const compact = (value: number) => value >= 1_000_000 ? `${(value / 1_000_000).toFixed(2)}M` : value >= 1000 ? `${(value / 1000).toFixed(1)}k` : number(value)
 const percent = (hit: number, input: number) => input > 0 ? `${(hit / input * 100).toFixed(2)}%` : '—'
 const time = (value?: string) => value ? new Date(value).toLocaleString() : '—'
@@ -170,8 +190,13 @@ function Page({ call, signal }: { call: Call; signal: AbortSignal }) {
 
   const profile = snapshot?.profiles.find(item => item.id === profileId)
   const totals = snapshot?.totals ?? EMPTY_TOTALS
+  const projectTotals = snapshot?.projectTotals ?? totals
+  const currency = costCurrency(balance)
+  const todayUsage = snapshot?.days.find(day => day.date === snapshot.today)
   const hitRate = percent(totals.cacheHitTokens, totals.cacheInputTokens)
   const requestHitRate = totals.cacheReportedRequests > 0 ? `${(totals.cacheHitRequests / totals.cacheReportedRequests * 100).toFixed(0)}%` : '—'
+  const unpricedUsage = Math.max(0, totals.usageReportedRequests - totals.costReportedRequests)
+  const projectUnpricedUsage = Math.max(0, projectTotals.usageReportedRequests - projectTotals.costReportedRequests)
   const chartMax = useMemo(() => Math.max(1, ...(snapshot?.days ?? []).map(day => day.cacheInputTokens)), [snapshot?.days])
   const visibleDays = useMemo(() => [...(snapshot?.days ?? [])].reverse(), [snapshot?.days])
 
@@ -187,9 +212,8 @@ function Page({ call, signal }: { call: Call; signal: AbortSignal }) {
     <style>{css}</style>
     <header className="ds-header">
       <div>
-        <span className="ds-eyebrow">DEEPSEEK · OFFICIAL API</span>
-        <h2>上下文缓存与余额</h2>
-        <p>数据由本扩展保存；宿主仅转发每次模型调用的 Token 用量。</p>
+        <h2>用量、费用与余额</h2>
+        <p>费用由本扩展按 DeepSeek 官方价格估算；宿主仅转发每次模型调用的 Token 用量。</p>
       </div>
       <div className="ds-actions">
         <select aria-label="DeepSeek 账户" value={profileId ?? ''} onChange={event => { const next = event.target.value; setProfileId(next); setBalance(undefined); void loadSnapshot(next, days) }}>
@@ -231,6 +255,20 @@ function Page({ call, signal }: { call: Call; signal: AbortSignal }) {
 
     <section className="ds-section">
       <div className="ds-section-heading">
+        <div><h3>API 消费</h3><p>经此 DeepSeek 账户产生的调用 · 最近 {days} 天 · 币种 {currency}</p></div>
+      </div>
+      <div className="ds-metrics">
+        <Metric label="项目累计" value={money(costNanos(projectTotals, currency), currency)} note="本扩展启用后，当前项目和该账户的累计已计价调用" />
+        <Metric label={`最近 ${days} 天`} value={money(costNanos(totals, currency), currency)} note="所选统计范围内的估算消费" />
+        <Metric label="今日" value={todayUsage ? money(costNanos(todayUsage, currency), currency) : money(0, currency)} note="按调用完成时的价格与峰谷时段估算" />
+        <Metric label="已计价调用" value={`${number(totals.costReportedRequests)} / ${number(totals.usageReportedRequests)}`} note={unpricedUsage ? `${number(unpricedUsage)} 次有 usage 的调用未计价` : '范围内全部 usage 均已计价'} />
+      </div>
+      <p className="ds-note">按 DeepSeek 官方 {currency === 'CNY' ? '人民币' : '美元'}模型价，分别计算缓存命中输入、缓存未命中输入和输出 Token；峰谷时段按调用完成时的北京时间工作日划分，暂未扣除中国法定节假日。未知模型或缺少输入/输出 Token 的调用不计价，余额扣减以 DeepSeek 实际账单为准。</p>
+      {projectUnpricedUsage > 0 && <p className="ds-note">项目累计中有 {number(projectUnpricedUsage)} 次已有 usage 记录但缺少可计价数据，这些调用未计入累计费用。</p>}
+    </section>
+
+    <section className="ds-section">
+      <div className="ds-section-heading">
         <div><h3>缓存命中</h3><p>统计范围：最近 {days} 天 · 生成于 {time(snapshot.generatedAt)}</p></div>
       </div>
       <div className="ds-metrics">
@@ -249,9 +287,9 @@ function Page({ call, signal }: { call: Call; signal: AbortSignal }) {
     </section>
 
     <section className="ds-section">
-      <div className="ds-section-heading"><div><h3>每日用量</h3><p>DeepSeek 缓存统计与余额数据均保存在本扩展中。</p></div></div>
+      <div className="ds-section-heading"><div><h3>每日用量与费用</h3><p>DeepSeek 缓存统计、费用估算与余额数据均保存在本扩展中。</p></div></div>
       {visibleDays.length ? <div className="ds-table-wrap"><table className="ds-table">
-        <thead><tr><th>日期</th><th>请求</th><th>输入</th><th>命中</th><th>未命中</th><th>命中率</th></tr></thead>
+        <thead><tr><th>日期</th><th>请求</th><th>输入</th><th>命中</th><th>未命中</th><th>命中率</th><th>估算费用</th></tr></thead>
         <tbody>{visibleDays.map(day => <tr key={day.date}>
           <td><strong>{day.date}</strong><span className="ds-bar"><i style={{ width: `${day.cacheHitTokens / chartMax * 100}%` }} /><b style={{ width: `${day.cacheMissTokens / chartMax * 100}%` }} /></span></td>
           <td>{number(day.requests)}</td>
@@ -259,6 +297,7 @@ function Page({ call, signal }: { call: Call; signal: AbortSignal }) {
           <td>{compact(day.cacheHitTokens)}</td>
           <td>{compact(day.cacheMissTokens)}</td>
           <td>{percent(day.cacheHitTokens, day.cacheInputTokens)}</td>
+          <td title={day.costReportedRequests < day.usageReportedRequests ? '部分 usage 调用未计价' : undefined}>{day.costReportedRequests > 0 ? money(costNanos(day, currency), currency) : '—'}{day.costReportedRequests < day.usageReportedRequests ? ' *' : ''}</td>
         </tr>)}</tbody>
       </table></div> : <div className="ds-placeholder">这个时间范围还没有 DeepSeek 调用。启用扩展后产生的新调用会按天聚合到这里。</div>}
     </section>

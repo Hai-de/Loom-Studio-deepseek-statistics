@@ -104,7 +104,11 @@ test('aggregates official DeepSeek usage into extension-owned daily records', as
     cacheHitTokens: 80,
     cacheMissTokens: 20,
     reasoningTokens: 0,
+    costReportedRequests: 1,
+    estimatedCostCnyNanos: 101_600,
+    estimatedCostUsdNanos: 15_240,
   })
+  assert.deepEqual(snapshot.projectTotals, snapshot.totals)
   assert.deepEqual((await harness.balance({ providerProfileId: 'profile-1' })).balances, [
     { currency: 'CNY', totalBalance: '10.00', grantedBalance: '0.00', toppedUpBalance: '10.00' },
   ])
@@ -115,4 +119,54 @@ test('keeps RPCs available and reports the missing usage grant', async () => {
   const snapshot = await harness.snapshot({ days: 30 })
   assert.equal(snapshot.usageSubscribed, false)
   assert.equal(snapshot.totals.requests, 0)
+})
+
+test('prices peak calls with cache hit and miss token rates', async () => {
+  const harness = createHarness()
+  await harness.emit({
+    ...usageEvent,
+    finishedAt: '2026-11-27T02:00:00.000Z',
+    providerCallId: 'call-peak',
+  })
+  let snapshot
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    snapshot = await harness.snapshot({ days: 30 })
+    if (snapshot.totals.requests === 1) break
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+  assert.equal(snapshot.totals.costReportedRequests, 1)
+  assert.equal(snapshot.totals.estimatedCostCnyNanos, 203_200)
+  assert.equal(snapshot.totals.estimatedCostUsdNanos, 30_480)
+})
+
+test('leaves unknown models out of cost estimates without losing usage', async () => {
+  const harness = createHarness()
+  await harness.emit({ ...usageEvent, modelId: 'custom-model', providerCallId: 'call-unknown' })
+  let snapshot
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    snapshot = await harness.snapshot({ days: 30 })
+    if (snapshot.totals.requests === 1) break
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+  assert.equal(snapshot.totals.usageReportedRequests, 1)
+  assert.equal(snapshot.totals.costReportedRequests, 0)
+  assert.equal(snapshot.totals.estimatedCostCnyNanos, 0)
+})
+
+test('keeps project totals outside the selected date range', async () => {
+  const harness = createHarness()
+  await harness.emit({
+    ...usageEvent,
+    finishedAt: '2000-01-01T00:00:00.000Z',
+    providerCallId: 'call-old',
+  })
+  let snapshot
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    snapshot = await harness.snapshot({ days: 1 })
+    if (snapshot.projectTotals.requests === 1) break
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+  assert.equal(snapshot.totals.requests, 0)
+  assert.equal(snapshot.projectTotals.requests, 1)
+  assert.equal(snapshot.projectTotals.estimatedCostCnyNanos, 101_600)
 })

@@ -1,9 +1,9 @@
 {
   "name": "loomstudio-deepseek-statistics",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": false,
   "type": "module",
-  "description": "Loom Studio extension for official DeepSeek context-cache and balance statistics.",
+  "description": "Loom Studio extension for official DeepSeek context-cache, cost estimation, and balance statistics.",
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc -p tsconfig.json",
